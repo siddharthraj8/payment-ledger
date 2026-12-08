@@ -1,0 +1,9 @@
+{
+  "name": "payment-ledger-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "echo \"Frontend will be implemented in Module 11\"",
+    "build": "echo \"Frontend will be implemented in Module 11\""
+  }
+}
