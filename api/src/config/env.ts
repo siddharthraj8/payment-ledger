@@ -18,7 +18,8 @@ const envSchema = z.object({
     .refine((value) => BigInt(value) <= MAX_PG_BIGINT, {
       error: "MAX_AMOUNT_MINOR exceeds maximum supported bigint"
     })
-    .default("10000000000000000")
+    .default("10000000000000000"),
+  CORS_ORIGIN: z.string().default("http://localhost:5173")
 });
 
 export type Env = z.infer<typeof envSchema>;

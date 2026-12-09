@@ -259,4 +259,21 @@ describe("hardening", () => {
     expect(exitCodes).toEqual([0]);
     expect(server.listening).toBe(false);
   });
+
+  it("sets CORS headers for configured origins and handles OPTIONS preflight", async () => {
+    const app = createApp({ db, corsOrigin: "http://localhost:5173,https://ledger.example.com" });
+
+    const preflightRes = await request(app)
+      .options("/transfers")
+      .set("Origin", "http://localhost:5173");
+    expect(preflightRes.status).toBe(204);
+    expect(preflightRes.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
+    expect(preflightRes.headers["access-control-allow-headers"]).toContain("Idempotency-Key");
+
+    const disallowedRes = await request(app)
+      .get("/health")
+      .set("Origin", "https://evil.example.com");
+    expect(disallowedRes.status).toBe(200);
+    expect(disallowedRes.headers["access-control-allow-origin"]).toBeUndefined();
+  });
 });

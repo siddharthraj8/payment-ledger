@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/api/client.ts","./src/components/accountspanel.tsx","./src/components/authform.tsx","./src/components/historypanel.tsx","./src/components/moneymovepanel.tsx","./src/lib/idempotencyattempt.ts","./src/lib/money.ts","./tests/idempotencyattempt.test.ts","./tests/money.test.ts"],"version":"6.0.3"}
