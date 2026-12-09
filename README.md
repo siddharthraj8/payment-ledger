@@ -2,9 +2,9 @@
 
 A double-entry financial ledger backend and React dashboard built with TypeScript (strict mode), Express, raw PostgreSQL (`postgres`, no ORM), Zod, and Vitest. Designed so money is never lost, created out of thin air, or double-counted—even under concurrent transfers, opposing lock contention, process crashes, or retried network requests.
 
-**Live Demo:** `<YOUR_FRONTEND_URL>` (API: `<YOUR_API_URL>`)  
+**Live Demo:** https://payment-ledger-swart.vercel.app (API: https://payment-ledger-nodl.onrender.com)  
 **Demo Credentials:** `demo@paymentledger.dev` / `DemoPass123!`  
-*(Pre-seeded with a funded `Primary Wallet` at `₹1,000.00` and a `Savings Wallet` at `₹0.00` so you can immediately try transfers, deposits, withdrawals, history filters, and reversals.)*
+*(Pre-seeded with a funded `Primary Wallet` (`₹1,000.00` initial seed) and a `Savings Wallet` so you can immediately try transfers, deposits, withdrawals, history filters, and reversals.)*
 
 ---
 
