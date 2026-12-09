@@ -10,7 +10,8 @@
     "test": "vitest run",
     "lint": "eslint .",
     "migrate": "tsx src/db/migrate.ts",
-    "seed": "tsx src/db/seed.ts"
+    "seed": "tsx src/db/seed.ts",
+    "promote-admin": "tsx src/db/promoteAdmin.ts"
   },
   "dependencies": {
     "argon2": "0.45.2",

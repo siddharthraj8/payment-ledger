@@ -4,6 +4,7 @@ import { sql as defaultSql } from "./db/client.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
 import { createAccountsRouter } from "./routes/accounts.js";
+import { createAdminRouter } from "./routes/admin.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { healthRouter } from "./routes/health.js";
 import { createTransactionsRouter } from "./routes/transactions.js";
@@ -26,6 +27,7 @@ export function createApp(options: AppOptions = {}) {
   app.use(createWalletTransactionsRouter(db));
   app.use(createTransfersRouter(db));
   app.use(createTransactionsRouter(db));
+  app.use(createAdminRouter(db));
   if (options.configureTestRoutes) {
     options.configureTestRoutes(app);
   }

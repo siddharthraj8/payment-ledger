@@ -22,3 +22,11 @@ export function getAuthContext(req: Request): AuthContext {
   }
   return req.auth;
 }
+
+export function requireAdmin(req: Request, _res: Response, next: NextFunction): void {
+  const auth = getAuthContext(req);
+  if (auth.role !== "admin") {
+    throw new AppError(403, "FORBIDDEN", "Admin access required");
+  }
+  next();
+}
