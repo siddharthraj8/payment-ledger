@@ -11,7 +11,9 @@
     "lint": "eslint .",
     "migrate": "tsx src/db/migrate.ts",
     "seed": "tsx src/db/seed.ts",
-    "promote-admin": "tsx src/db/promoteAdmin.ts"
+    "seed:demo": "tsx src/db/seedDemo.ts",
+    "promote-admin": "tsx src/db/promoteAdmin.ts",
+    "start:deploy": "node dist/startProd.js"
   },
   "dependencies": {
     "argon2": "0.45.2",
