@@ -51,6 +51,7 @@ async function createFundedUser(
     const depRes = await request(app)
       .post("/deposits")
       .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({ accountId: account.id, amountMinor: initialDepositMinor });
     expect(depRes.status).toBe(201);
   }
@@ -82,6 +83,7 @@ describe("transfers with row locking", () => {
     const res = await request(app)
       .post("/transfers")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({
         fromAccountId: alice.accountId,
         toAccountId: bob.accountId,
@@ -121,6 +123,7 @@ describe("transfers with row locking", () => {
     const res = await request(app)
       .post("/transfers")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({
         fromAccountId: alice.accountId,
         toAccountId: bob.accountId,
@@ -146,6 +149,7 @@ describe("transfers with row locking", () => {
     const res = await request(app)
       .post("/transfers")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({
         fromAccountId: alice.accountId,
         toAccountId: alice.accountId,
@@ -163,6 +167,7 @@ describe("transfers with row locking", () => {
     const res = await request(app)
       .post("/transfers")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({
         fromAccountId: alice.accountId,
         toAccountId: bob.accountId,
@@ -180,6 +185,7 @@ describe("transfers with row locking", () => {
     const stealRes = await request(app)
       .post("/transfers")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({
         fromAccountId: bob.accountId,
         toAccountId: alice.accountId,
@@ -198,6 +204,7 @@ describe("transfers with row locking", () => {
     const toSystemRes = await request(app)
       .post("/transfers")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({
         fromAccountId: alice.accountId,
         toAccountId: systemAcc.id,
@@ -208,6 +215,7 @@ describe("transfers with row locking", () => {
     const missingDestRes = await request(app)
       .post("/transfers")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({
         fromAccountId: alice.accountId,
         toAccountId: randomUUID(),
@@ -233,6 +241,7 @@ describe("transfers with row locking", () => {
         request(app)
           .post("/transfers")
           .set("Authorization", `Bearer ${alice.token}`)
+          .set("Idempotency-Key", randomUUID())
           .send({
             fromAccountId: alice.accountId,
             toAccountId: bob.accountId,
@@ -241,6 +250,7 @@ describe("transfers with row locking", () => {
         request(app)
           .post("/transfers")
           .set("Authorization", `Bearer ${bob.token}`)
+          .set("Idempotency-Key", randomUUID())
           .send({
             fromAccountId: bob.accountId,
             toAccountId: alice.accountId,

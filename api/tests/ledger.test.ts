@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -79,6 +80,7 @@ describe("ledger core, deposits, and withdrawals", () => {
     const res = await request(app)
       .post("/deposits")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({ accountId: alice.accountId, amountMinor: 50000, description: "Initial top-up" });
 
     expect(res.status).toBe(201);
@@ -113,12 +115,14 @@ describe("ledger core, deposits, and withdrawals", () => {
     const depositRes = await request(app)
       .post("/deposits")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({ accountId: alice.accountId, amountMinor: "9007199254740995" });
     expect(depositRes.status).toBe(201);
 
     const withdrawRes = await request(app)
       .post("/withdrawals")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({ accountId: alice.accountId, amountMinor: "9007199254740993", description: "Cash out" });
 
     expect(withdrawRes.status).toBe(201);
@@ -155,6 +159,7 @@ describe("ledger core, deposits, and withdrawals", () => {
     const emptyWithdraw = await request(app)
       .post("/withdrawals")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({ accountId: alice.accountId, amountMinor: 1 });
     expect(emptyWithdraw.status).toBe(422);
     expect((emptyWithdraw.body as ErrorResponse).error.code).toBe("INSUFFICIENT_FUNDS");
@@ -162,11 +167,13 @@ describe("ledger core, deposits, and withdrawals", () => {
     await request(app)
       .post("/deposits")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({ accountId: alice.accountId, amountMinor: 500 });
 
     const overWithdraw = await request(app)
       .post("/withdrawals")
       .set("Authorization", `Bearer ${alice.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({ accountId: alice.accountId, amountMinor: 501 });
     expect(overWithdraw.status).toBe(422);
     expect((overWithdraw.body as ErrorResponse).error.code).toBe("INSUFFICIENT_FUNDS");
@@ -257,6 +264,7 @@ describe("ledger core, deposits, and withdrawals", () => {
       const depRes = await request(app)
         .post("/deposits")
         .set("Authorization", `Bearer ${alice.token}`)
+        .set("Idempotency-Key", randomUUID())
         .send({ accountId: alice.accountId, amountMinor });
       expect(depRes.status).toBe(400);
       expect((depRes.body as ErrorResponse).error.code).toBe("VALIDATION_ERROR");
@@ -264,6 +272,7 @@ describe("ledger core, deposits, and withdrawals", () => {
       const wdrRes = await request(app)
         .post("/withdrawals")
         .set("Authorization", `Bearer ${alice.token}`)
+        .set("Idempotency-Key", randomUUID())
         .send({ accountId: alice.accountId, amountMinor });
       expect(wdrRes.status).toBe(400);
       expect((wdrRes.body as ErrorResponse).error.code).toBe("VALIDATION_ERROR");
@@ -277,17 +286,20 @@ describe("ledger core, deposits, and withdrawals", () => {
     await request(app)
       .post("/deposits")
       .set("Authorization", `Bearer ${userB.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({ accountId: userB.accountId, amountMinor: 1000 });
 
     const crossDeposit = await request(app)
       .post("/deposits")
       .set("Authorization", `Bearer ${userA.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({ accountId: userB.accountId, amountMinor: 500 });
     expect(crossDeposit.status).toBe(404);
 
     const crossWithdraw = await request(app)
       .post("/withdrawals")
       .set("Authorization", `Bearer ${userA.token}`)
+      .set("Idempotency-Key", randomUUID())
       .send({ accountId: userB.accountId, amountMinor: 500 });
     expect(crossWithdraw.status).toBe(404);
 
