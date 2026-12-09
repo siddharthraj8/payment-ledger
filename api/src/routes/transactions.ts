@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import type { Sql } from "postgres";
 import { parseInput } from "../lib/validation.js";
 import { getAuthContext, requireAuth } from "../middleware/auth.js";
@@ -11,12 +11,17 @@ import {
   reverseTransaction
 } from "../services/reversalService.js";
 
-export function createTransactionsRouter(db: Sql) {
+const passthrough: RequestHandler = (_req, _res, next) => {
+  next();
+};
+
+export function createTransactionsRouter(db: Sql, writeRateLimiter: RequestHandler = passthrough) {
   const router = Router();
 
   router.post(
     "/transactions/:id/reverse",
     requireAuth,
+    writeRateLimiter,
     withIdempotency(db, async (req) => {
       const auth = getAuthContext(req);
       const params = parseInput(reverseParamsSchema, req.params);

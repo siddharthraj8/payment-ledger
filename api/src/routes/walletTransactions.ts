@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import type { Sql } from "postgres";
 import { parseInput } from "../lib/validation.js";
 import { getAuthContext, requireAuth } from "../middleware/auth.js";
@@ -9,12 +9,20 @@ import {
   withdrawFromWallet
 } from "../services/walletTxService.js";
 
-export function createWalletTransactionsRouter(db: Sql) {
+const passthrough: RequestHandler = (_req, _res, next) => {
+  next();
+};
+
+export function createWalletTransactionsRouter(
+  db: Sql,
+  writeRateLimiter: RequestHandler = passthrough
+) {
   const router = Router();
 
   router.post(
     "/deposits",
     requireAuth,
+    writeRateLimiter,
     withIdempotency(db, async (req) => {
       const auth = getAuthContext(req);
       const input = parseInput(walletTxSchema, req.body);
@@ -26,6 +34,7 @@ export function createWalletTransactionsRouter(db: Sql) {
   router.post(
     "/withdrawals",
     requireAuth,
+    writeRateLimiter,
     withIdempotency(db, async (req) => {
       const auth = getAuthContext(req);
       const input = parseInput(walletTxSchema, req.body);

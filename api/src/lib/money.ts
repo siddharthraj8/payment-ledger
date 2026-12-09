@@ -1,10 +1,10 @@
 import { z } from "zod";
+import { env } from "../config/env.js";
 
-const MAX_PG_BIGINT = 9223372036854775807n;
+const DEFAULT_MAX_AMOUNT_MINOR = BigInt(env.MAX_AMOUNT_MINOR);
 
-export const positiveMinorAmountSchema = z
-  .unknown()
-  .transform((value, ctx): bigint => {
+export function createPositiveMinorAmountSchema(maxAmountMinor: bigint) {
+  return z.unknown().transform((value, ctx): bigint => {
     if (typeof value === "number") {
       if (!Number.isSafeInteger(value) || value <= 0) {
         ctx.addIssue({
@@ -13,7 +13,15 @@ export const positiveMinorAmountSchema = z
         });
         return z.NEVER;
       }
-      return BigInt(value);
+      const parsed = BigInt(value);
+      if (parsed > maxAmountMinor) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Amount exceeds maximum transaction limit"
+        });
+        return z.NEVER;
+      }
+      return parsed;
     }
 
     if (typeof value === "string") {
@@ -25,10 +33,10 @@ export const positiveMinorAmountSchema = z
         return z.NEVER;
       }
       const parsed = BigInt(value);
-      if (parsed > MAX_PG_BIGINT) {
+      if (parsed > maxAmountMinor) {
         ctx.addIssue({
           code: "custom",
-          message: "Amount exceeds maximum supported integer"
+          message: "Amount exceeds maximum transaction limit"
         });
         return z.NEVER;
       }
@@ -41,3 +49,6 @@ export const positiveMinorAmountSchema = z
     });
     return z.NEVER;
   });
+}
+
+export const positiveMinorAmountSchema = createPositiveMinorAmountSchema(DEFAULT_MAX_AMOUNT_MINOR);
