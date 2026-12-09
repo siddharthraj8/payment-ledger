@@ -1,14 +1,15 @@
 import express from "express";
-import type { ISql } from "postgres";
+import type { Sql } from "postgres";
 import { sql as defaultSql } from "./db/client.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
 import { createAccountsRouter } from "./routes/accounts.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { healthRouter } from "./routes/health.js";
+import { createWalletTransactionsRouter } from "./routes/walletTransactions.js";
 
 export interface AppOptions {
-  db?: ISql;
+  db?: Sql;
   configureTestRoutes?: (app: express.Express) => void;
 }
 
@@ -20,6 +21,7 @@ export function createApp(options: AppOptions = {}) {
   app.use(healthRouter);
   app.use(createAuthRouter(db));
   app.use(createAccountsRouter(db));
+  app.use(createWalletTransactionsRouter(db));
   if (options.configureTestRoutes) {
     options.configureTestRoutes(app);
   }
