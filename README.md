@@ -1,37 +1,32 @@
 # Payment Ledger
 
-A double-entry financial ledger backend and React dashboard built with TypeScript (strict mode), Express, raw PostgreSQL (`postgres`, no ORM), Zod, and Vitest. Designed so money is never lost, created out of thin air, or double-counted—even under concurrent transfers, opposing lock contention, process crashes, or retried network requests.
+A double-entry payment ledger API and React frontend built with TypeScript, Express, and raw SQL on PostgreSQL (`postgres`, no ORM). Built so money can't be lost, double-spent, or deadlocked under concurrent requests or network retries.
 
-**Live Demo:** https://payment-ledger-swart.vercel.app (API: https://payment-ledger-nodl.onrender.com)  
-**Demo Credentials:** `demo@paymentledger.dev` / `DemoPass123!`  
-*(Pre-seeded with a funded `Primary Wallet` (`₹1,000.00` initial seed) and a `Savings Wallet` so you can immediately try transfers, deposits, withdrawals, history filters, and reversals.)*
-
----
+**Live demo:** https://payment-ledger-swart.vercel.app  
+**API:** https://payment-ledger-nodl.onrender.com (Render free tier, so the first request after idle takes ~50s to wake up)  
+**Demo account:** `demo@paymentledger.dev` / `DemoPass123!`  
+Starts with a funded `Primary Wallet` (₹1,000.00) and a `Savings Wallet` (₹0.00) so you can test deposits, withdrawals, transfers, history filters, and reversals right away.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  User["Browser (React + TypeScript + Vite)"] -->|"HTTPS JSON + Bearer JWT + Idempotency-Key"| API["Express API (TypeScript Strict)"]
-  API -->|"Auth & Rate Limit"| MW["Middleware (Auth, Rate Limit, Idempotency, Error Handler)"]
-  MW -->|"Single DB Transaction"| Services["Ledger Services (postEntries, Transfers, Reversals)"]
-  Services -->|"Raw SQL (postgres)"| PG[("PostgreSQL 16 (ACID, Row Locks, CHECK Constraints)")]
-  Admin["Admin CLI / Reconcile"] -->|"GET /admin/reconcile"| Reconcile["REPEATABLE READ Snapshot Queries"]
-  Reconcile --> PG
+  Web["React Frontend (web/)"] -->|"JSON + JWT + Idempotency-Key"| API["Express API (api/)"]
+  API --> MW["Auth, Rate Limit & Idempotency"]
+  MW --> Svc["Ledger Services"]
+  Svc -->|"Raw SQL in DB tx"| DB[("PostgreSQL")]
+  Admin["Admin"] -->|"GET /admin/reconcile"| Reconcile["Read-only Reconcile"]
+  Reconcile --> DB
 ```
 
----
-
-## Data Model
-
-Every financial mutation posts balanced entries inside a single database transaction:
+## Schema
 
 ```mermaid
 erDiagram
   users ||--o{ accounts : owns
-  users ||--o{ transactions : initiates
-  users ||--o{ idempotency_keys : claims
-  transactions ||--o{ entries : contains
+  users ||--o{ transactions : creates
+  users ||--o{ idempotency_keys : owns
+  transactions ||--o{ entries : has
   transactions |o--o| transactions : reverses
   accounts ||--o{ entries : records
 
@@ -80,46 +75,38 @@ erDiagram
   }
 ```
 
-**Core tables & indexes (`api/src/db/migrations/`):**
-- `accounts`: `CHECK (kind = 'system' OR balance_minor >= 0)` and `CHECK (kind = 'system' OR user_id IS NOT NULL)`. One `system` counterparty per currency (`external-INR`, `external-USD`, `external-EUR`) enforced by a partial unique index `accounts_system_currency_idx ON accounts (currency) WHERE kind = 'system'`.
-- `entries`: `CHECK (amount_minor <> 0)` and composite index `(account_id, created_at DESC, id DESC)` powering microsecond-exact keyset pagination.
-- `transactions`: `reverses_id uuid UNIQUE` guarantees a transaction can be reversed at most once, even under concurrent reversal requests.
+Database constraints in `api/src/db/migrations/`:
+- Wallet accounts require a `user_id` and have `CHECK (kind = 'system' OR balance_minor >= 0)`. Each supported currency (`INR`, `USD`, `EUR`) has one `system` account (`external-INR`, etc.), enforced with a partial unique index.
+- Entries require `amount_minor <> 0` and are indexed on `(account_id, created_at DESC, id DESC)` for cursor pagination.
+- `transactions.reverses_id` is `UNIQUE`, so a transaction can only be reversed once.
 
----
+## Design decisions
 
-## Core Design Decisions
+- **Double-entry (`postEntries`):** Every deposit, withdrawal, transfer, and reversal goes through one helper, `postEntries(tx, entries, metadata)`, inside an existing DB transaction. It rejects any batch of entries whose `bigint` amounts don't sum to `0`. Deposits and withdrawals use the currency's `system` account as the counterparty.
+- **Integer money:** Amounts and balances are stored as Postgres `bigint` in minor units (paise/cents) and sent over JSON as strings. Neither the API nor the frontend uses `float` or JS `number` math on money.
+- **Immutability:** Nothing updates or deletes `transactions` or `entries`. Mistakes are corrected via `POST /transactions/:id/reverse`, which inserts a new `reversal` transaction with negated entries pointing to the original via `reverses_id` (and fails with `422` if reversing would push a wallet below `0`).
+- **Cached balances:** `entries` is the source of truth, and `accounts.balance_minor` is updated in the same transaction so reads and `CHECK` constraints stay fast. `GET /admin/reconcile` verifies in a `REPEATABLE READ READ ONLY` transaction that every account balance matches its entries sum, every transaction sums to `0`, and every currency sums to `0` across all accounts.
 
-1. **Double-Entry Bookkeeping (`postEntries`):** Every transaction (`deposit`, `withdrawal`, `transfer`, `reversal`) posts at least two non-zero signed entries whose `bigint` sum equals `0n`. Deposits debit `external-<CURRENCY>` and credit the user wallet; withdrawals do the opposite.
-2. **Integer Money (`bigint` Minor Units):** Amounts and balances are stored as PostgreSQL `bigint` in minor units (paise/cents) and transported over JSON as base-10 integer strings to preserve full 64-bit precision without IEEE 754 float rounding or `Number.MAX_SAFE_INTEGER` loss. The frontend parses major units (`"19.99"`) strictly by string splitting + `BigInt`.
-3. **Append-Only Immutability:** `entries` and `transactions` are never `UPDATE`d or `DELETE`d. Corrections create a new `reversal` transaction with negated entries linked via `reverses_id`, obeying the wallet non-negative rule (unless reversing into a `system` account, which may go negative).
-4. **Cached Balances (`accounts.balance_minor`):** `entries` is the source of truth; `accounts.balance_minor` is updated atomically inside the same transaction as `postEntries` for fast balance reads and `CHECK` enforcement, and continuously verified by `GET /admin/reconcile` in a `REPEATABLE READ READ ONLY` snapshot.
+## Preventing double-spend and deadlocks
 
----
+- **Double-spend:** Every money movement runs in a single DB transaction and locks the affected accounts with `SELECT ... FROM accounts WHERE id = ANY(...) ORDER BY id ASC FOR UPDATE` before reading `balance_minor`. If two withdrawals or transfers hit the same wallet at once, the second waits for the first to commit, reads the updated balance, and fails with `422 INSUFFICIENT_FUNDS`. The `balance_minor >= 0` constraint enforces the same rule at the database level.
+- **Deadlocks:** Account rows are always locked in ascending UUID order (`ORDER BY id ASC`). If `A -> B` and `B -> A` run concurrently, both lock the smaller UUID first, so neither can hold one row while waiting on the other.
 
-## Preventing Double-Spend & Deadlocks
+## How idempotency works
 
-- **Double-spend protection:** Money-moving operations run inside `db.begin` (`READ COMMITTED`) and acquire row-level exclusive locks via `SELECT ... FROM accounts WHERE id = ANY(...) ORDER BY id ASC FOR UPDATE` **before** reading `balance_minor`. Concurrent withdrawals or transfers from the same source wallet serialize behind the row lock; the second transaction reads the post-commit balance and fails cleanly with `422 INSUFFICIENT_FUNDS`. PostgreSQL's `CHECK (kind = 'system' OR balance_minor >= 0)` acts as a final defense-in-depth guardrail.
-- **Deadlock elimination:** Whenever locking two or more accounts (e.g., `A -> B` and `B -> A` running concurrently), both transactions acquire locks in deterministic ascending UUID order (`ORDER BY id ASC`). Because a cycle cannot exist in a strictly ordered lock graph, opposing concurrent transfers complete without `40P01` deadlocks.
+Money-moving routes (`POST /deposits`, `POST /withdrawals`, `POST /transfers`, `POST /transactions/:id/reverse`) require an `Idempotency-Key` header:
 
----
+1. Before running the handler, the middleware hashes `{ method, path, body }` (SHA-256) and runs `INSERT INTO idempotency_keys (user_id, key, request_hash) ... ON CONFLICT (user_id, key) DO NOTHING`. Claiming with an `INSERT` avoids the race condition in a `SELECT` then `INSERT`.
+2. If the key already exists:
+   - Different request hash -> `422`
+   - `status_code IS NULL` (in flight) -> `409` (rows stuck `NULL` past 60s from a crashed process are cleaned up so retries can proceed)
+   - Completed row -> returns the saved `status_code` and JSON response without re-running the transaction
+3. If the handler throws before finishing, the middleware deletes the incomplete row so the client can safely retry.
+4. On the frontend, each form submission generates one UUID for `Idempotency-Key`, disables the submit button while pending, and reuses the same key if the user retries after a network error, `409`, or `5xx`.
 
-## How Idempotency Works
+## Concurrency stress test
 
-Every money-moving route (`POST /deposits`, `POST /withdrawals`, `POST /transfers`, `POST /transactions/:id/reverse`) requires an `Idempotency-Key` header:
-
-1. **Atomic Claim (`INSERT ... ON CONFLICT DO NOTHING`):** Before processing, the middleware inserts `(user_id, key, request_hash)` where `request_hash` is the SHA-256 of canonicalized `{ method, path, body }`. Never `SELECT` then `INSERT` (which has a check-then-insert race).
-2. **Conflict Resolution:**
-   - Different `request_hash` -> `422 IDEMPOTENCY_KEY_REUSED` (prevents reusing a key for a different amount, recipient, or endpoint).
-   - `status_code IS NULL` -> `409 IDEMPOTENCY_IN_PROGRESS` (unless older than the stale timeout, evaluated against PostgreSQL `now()`, which recovers crashed claims).
-   - Stored `status_code` -> immediately replays the exact `(status_code, response_body)` without re-executing the transaction.
-3. **Failure Cleanup:** If processing throws before the handler succeeds (`!handlerSucceeded`), the middleware deletes the `status_code IS NULL` row so transient/business failures never leave a key stuck in `409`.
-4. **Frontend Retry Safety:** The React client generates one UUID per logical submit attempt, blocks double-clicks synchronously via `useRef` + disabled submit button, and preserves the exact same `Idempotency-Key` when retrying after a network error, `409`, or `5xx`.
-
----
-
-## Concurrency Stress Test Results
-
-Tested via `api/tests/stress.test.ts`: 5 funded `INR` wallets (`10,000` minor units each = `50,000` total) receiving **100 concurrent random transfers** (`500`–`15,000` minor units) via `Promise.all`, followed by non-negative wallet checks, conservation of `50,000`, and `GET /admin/reconcile` passing all three checks across **10 consecutive runs** (`1,000` concurrent transfers total, 0 unexpected errors, 0 deadlocks):
+`api/tests/stress.test.ts` funds 5 `INR` wallets with `10,000` minor units each (`50,000` total), fires 100 random concurrent transfers via `Promise.all`, and checks that no wallet goes negative, total money stays `50,000`, and `/admin/reconcile` passes all three checks. Output from 10 consecutive runs (`STRESS_SEED=1` to `10`):
 
 ```text
 Run 1:  [stress] seed=1  total=100 succeeded=54 expected_failures=46 elapsed_ms=1183
@@ -134,45 +121,37 @@ Run 9:  [stress] seed=9  total=100 succeeded=59 expected_failures=41 elapsed_ms=
 Run 10: [stress] seed=10 total=100 succeeded=54 expected_failures=46 elapsed_ms=1168
 ```
 
----
+## Running locally
 
-## Running Locally
+Requires Node.js 22+ and Docker (for local Postgres).
 
-### Prerequisites
-- Node.js 22+
-- Docker Desktop (for local PostgreSQL 16 with `payment_ledger` and `payment_ledger_test`)
+1. Start PostgreSQL:
+   ```bash
+   docker compose up -d
+   ```
 
-### 1. Start PostgreSQL
-```bash
-docker compose up -d
-```
+2. Configure and start the API (`http://localhost:3000`):
+   ```bash
+   cd api
+   cp .env.example .env
+   npm ci
+   npm run migrate
+   npm run seed
+   npm run seed:demo
+   npm run dev
+   ```
 
-### 2. Configure & Start the API
-```bash
-cd api
-cp .env.example .env
-npm ci
-npm run migrate
-npm run seed
-npm run seed:demo
-npm run dev
-```
-The API listens on `http://localhost:3000`.
+3. Configure and start the frontend (`http://localhost:5173`):
+   ```bash
+   cd web
+   cp .env.example .env
+   npm ci
+   npm run dev
+   ```
 
-### 3. Configure & Start the Frontend
-```bash
-cd web
-cp .env.example .env
-npm ci
-npm run dev
-```
-Open `http://localhost:5173` and log in with `demo@paymentledger.dev` / `DemoPass123!` (or register a new account).
+## Running tests
 
----
-
-## Running Tests & Verification
-
-All backend tests run against the real `payment_ledger_test` PostgreSQL database (never mocks):
+Backend tests run against a real `payment_ledger_test` Postgres database (created by Docker Compose):
 
 ```bash
 cd api
@@ -181,7 +160,7 @@ npm run lint
 npm test
 ```
 
-Run the frontend unit tests, typecheck, and production bundle:
+Frontend typecheck, build, lint, and unit tests:
 
 ```bash
 cd web
@@ -189,30 +168,3 @@ npm run build
 npm run lint
 npm test
 ```
-
-Reproduce a specific stress test schedule:
-```bash
-cd api
-STRESS_SEED=7 npx vitest run tests/stress.test.ts
-```
-
-Promote a user to admin and run reconciliation:
-```bash
-cd api
-npm run promote-admin -- demo@paymentledger.dev
-```
-
----
-
-## Production Deployment
-
-1. **Managed Postgres (Neon or Supabase):** Create a database and copy its TLS connection string (`postgresql://...?sslmode=require`).
-2. **API Host (Render / Fly.io / Railway via `api/Dockerfile` or `render.yaml`):**
-   - Set `NODE_ENV=production`, `DATABASE_URL=<managed-postgres-url>`, a strong random `JWT_SECRET` (32+ chars), strict `CORS_ORIGIN=https://<your-frontend-domain>`, and optionally `SEED_DEMO=true`.
-   - Container boot runs `node dist/startProd.js`, which applies pending migrations, seeds system accounts (`INR`, `USD`, `EUR`), seeds the demo user when `SEED_DEMO=true`, and starts the Express server with graceful `SIGTERM` shutdown.
-3. **Frontend Host (Vercel or Cloudflare Pages):**
-   - Root directory: `web`, build command: `npm run build`, output directory: `dist` (`web/vercel.json` handles SPA routing).
-   - Set `VITE_API_BASE_URL=https://<your-api-domain>`.
-4. **Post-Deploy Verification:**
-   - Open your live URL in an incognito window, sign in as `demo@paymentledger.dev` / `DemoPass123!`, and transfer between `Primary Wallet` and `Savings Wallet`.
-   - Promote an admin (`DATABASE_URL=<prod-url> npm run promote-admin -- <email>`) and verify `GET /admin/reconcile` returns `"ok": true`.
