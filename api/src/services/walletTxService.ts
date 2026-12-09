@@ -2,7 +2,12 @@ import type { Sql } from "postgres";
 import { z } from "zod";
 import { AppError } from "../lib/errors.js";
 import { positiveMinorAmountSchema } from "../lib/money.js";
-import { postEntries, type PostedEntryDto, type PostedTransactionDto } from "./ledgerService.js";
+import {
+  lockAccountsForUpdate,
+  postEntries,
+  type PostedEntryDto,
+  type PostedTransactionDto
+} from "./ledgerService.js";
 
 export const walletTxSchema = z.object({
   accountId: z.uuid(),
@@ -16,14 +21,6 @@ export interface WalletTxResult {
   transaction: PostedTransactionDto;
   entries: PostedEntryDto[];
   balanceMinor: string;
-}
-
-interface LockedAccountRow {
-  id: string;
-  user_id: string | null;
-  kind: "wallet" | "system";
-  currency: string;
-  balance_minor: string;
 }
 
 async function executeWalletCounterpartyTx(
@@ -55,19 +52,7 @@ async function executeWalletCounterpartyTx(
       );
     }
 
-    const [firstId, secondId] =
-      walletLookup.id < systemLookup.id
-        ? [walletLookup.id, systemLookup.id]
-        : [systemLookup.id, walletLookup.id];
-
-    const lockedRows = await tx<LockedAccountRow[]>`
-      SELECT id, user_id, kind, currency, balance_minor
-      FROM accounts
-      WHERE id IN (${firstId}, ${secondId})
-      ORDER BY id ASC
-      FOR UPDATE
-    `;
-
+    const lockedRows = await lockAccountsForUpdate(tx, [walletLookup.id, systemLookup.id]);
     const lockedWallet = lockedRows.find((row) => row.id === walletLookup.id);
     const lockedSystem = lockedRows.find((row) => row.id === systemLookup.id);
     if (

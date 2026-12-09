@@ -6,6 +6,7 @@ import { requestIdMiddleware } from "./middleware/requestId.js";
 import { createAccountsRouter } from "./routes/accounts.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { healthRouter } from "./routes/health.js";
+import { createTransfersRouter } from "./routes/transfers.js";
 import { createWalletTransactionsRouter } from "./routes/walletTransactions.js";
 
 export interface AppOptions {
@@ -22,6 +23,7 @@ export function createApp(options: AppOptions = {}) {
   app.use(createAuthRouter(db));
   app.use(createAccountsRouter(db));
   app.use(createWalletTransactionsRouter(db));
+  app.use(createTransfersRouter(db));
   if (options.configureTestRoutes) {
     options.configureTestRoutes(app);
   }

@@ -15,6 +15,14 @@ export interface TransactionMetadata {
   reversesId?: string | undefined;
 }
 
+export interface LockedAccountRow {
+  id: string;
+  user_id: string | null;
+  kind: "wallet" | "system";
+  currency: string;
+  balance_minor: string;
+}
+
 export interface PostedEntryDto {
   id: string;
   transactionId: string;
@@ -53,6 +61,23 @@ interface EntryRow {
   account_id: string;
   amount_minor: string;
   created_at: Date;
+}
+
+export async function lockAccountsForUpdate(
+  tx: TransactionSql,
+  accountIds: readonly string[]
+): Promise<LockedAccountRow[]> {
+  const uniqueIds = [...new Set(accountIds)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  if (uniqueIds.length === 0) {
+    return [];
+  }
+  return tx<LockedAccountRow[]>`
+    SELECT id, user_id, kind, currency, balance_minor
+    FROM accounts
+    WHERE id = ANY(${uniqueIds}::uuid[])
+    ORDER BY id ASC
+    FOR UPDATE
+  `;
 }
 
 export async function postEntries(
